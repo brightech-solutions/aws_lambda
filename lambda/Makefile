@@ -1,9 +1,30 @@
-.PHONY: help install test test-unit test-integration test-coverage clean lint format
+.PHONY: help venv install test test-unit test-integration test-coverage clean lint format
+
+# Detect if we're in a virtual environment
+VENV_ACTIVE := $(VIRTUAL_ENV)
+
+# Python commands - use venv if it exists and we're not already in one
+ifeq ($(VENV_ACTIVE),)
+	ifneq ($(wildcard venv/bin/python),)
+		PYTHON := venv/bin/python
+		PIP := venv/bin/pip
+		PYTEST := venv/bin/pytest
+	else
+		PYTHON := python3
+		PIP := pip3
+		PYTEST := pytest
+	endif
+else
+	PYTHON := python
+	PIP := pip
+	PYTEST := pytest
+endif
 
 help:
 	@echo "Available commands:"
-	@echo "  make install         - Install dependencies"
-	@echo "  make install-test    - Install test dependencies"
+	@echo "  make venv           - Create virtual environment"
+	@echo "  make install        - Install dependencies"
+	@echo "  make install-test   - Install test dependencies"
 	@echo "  make test           - Run all tests"
 	@echo "  make test-unit      - Run unit tests only"
 	@echo "  make test-integration - Run integration tests only"
@@ -11,28 +32,70 @@ help:
 	@echo "  make clean          - Clean up generated files"
 	@echo "  make lint           - Run linting"
 	@echo "  make format         - Format code"
+	@echo ""
+	@echo "First time setup:"
+	@echo "  1. make venv        - Create virtual environment"
+	@echo "  2. make install-test - Install test dependencies"
+	@echo "  3. make test        - Run tests"
+
+venv:
+	@echo "Creating virtual environment..."
+	@python3 -m venv venv
+	@echo "Virtual environment created."
+	@echo "To activate it manually, run: source venv/bin/activate"
 
 install:
-	pip install -r requirements.txt
+	@if [ ! -d "venv" ] && [ -z "$(VENV_ACTIVE)" ]; then \
+		echo "No virtual environment found. Creating one..."; \
+		make venv; \
+	fi
+	@echo "Installing dependencies..."
+	@$(PIP) install -r requirements.txt
 
 install-test:
-	pip install -r requirements-test.txt
+	@if [ ! -d "venv" ] && [ -z "$(VENV_ACTIVE)" ]; then \
+		echo "No virtual environment found. Creating one..."; \
+		make venv; \
+	fi
+	@echo "Installing test dependencies..."
+	@$(PIP) install -r requirements-test.txt
+	@echo "Test dependencies installed successfully!"
 
 test:
-	pytest tests/
+	@if [ ! -f "$(PYTEST)" ] && [ ! -x "$$(which $(PYTEST) 2>/dev/null)" ]; then \
+		echo "Error: pytest not found. Run 'make install-test' first."; \
+		exit 1; \
+	fi
+	$(PYTEST) tests/
 
 test-unit:
-	pytest tests/ -m unit
+	@if [ ! -f "$(PYTEST)" ] && [ ! -x "$$(which $(PYTEST) 2>/dev/null)" ]; then \
+		echo "Error: pytest not found. Run 'make install-test' first."; \
+		exit 1; \
+	fi
+	$(PYTEST) tests/ -m unit
 
 test-integration:
-	pytest tests/ -m integration
+	@if [ ! -f "$(PYTEST)" ] && [ ! -x "$$(which $(PYTEST) 2>/dev/null)" ]; then \
+		echo "Error: pytest not found. Run 'make install-test' first."; \
+		exit 1; \
+	fi
+	$(PYTEST) tests/ -m integration
 
 test-coverage:
-	pytest tests/ --cov=. --cov-report=term-missing --cov-report=html
+	@if [ ! -f "$(PYTEST)" ] && [ ! -x "$$(which $(PYTEST) 2>/dev/null)" ]; then \
+		echo "Error: pytest not found. Run 'make install-test' first."; \
+		exit 1; \
+	fi
+	$(PYTEST) tests/ --cov=. --cov-report=term-missing --cov-report=html
 	@echo "Coverage report generated in htmlcov/index.html"
 
 test-verbose:
-	pytest tests/ -vv
+	@if [ ! -f "$(PYTEST)" ] && [ ! -x "$$(which $(PYTEST) 2>/dev/null)" ]; then \
+		echo "Error: pytest not found. Run 'make install-test' first."; \
+		exit 1; \
+	fi
+	$(PYTEST) tests/ -vv
 
 clean:
 	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
@@ -44,11 +107,11 @@ clean:
 	rm -f lambda_function.zip
 
 lint:
-	python -m pylint index.py
+	$(PYTHON) -m pylint index.py
 
 format:
-	python -m black index.py tests/
-	python -m isort index.py tests/
+	$(PYTHON) -m black index.py tests/
+	$(PYTHON) -m isort index.py tests/
 
 package:
 	@echo "Creating deployment package..."
