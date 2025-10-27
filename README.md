@@ -9,17 +9,21 @@ This project provides a complete setup for deploying an AWS Lambda function usin
 ├── lambda/                     # Lambda function code
 │   └── index.py               # Main Lambda handler
 ├── terraform/                 # Terraform infrastructure code
-│   ├── main.tf               # Main Terraform configuration (uses Lambda module)
+│   ├── main.tf               # Main Terraform configuration (uses modules)
 │   ├── variables.tf          # Variable definitions
 │   ├── outputs.tf            # Output definitions
 │   ├── versions.tf           # Provider version constraints
 │   ├── backend.tf            # Backend configuration (for state management)
 │   ├── terraform.tfvars.example # Example variables file
 │   ├── modules/              # Terraform modules
-│   │   └── lambda/          # Reusable Lambda module
-│   │       ├── main.tf      # Lambda module resources
-│   │       ├── variables.tf # Lambda module variables
-│   │       └── outputs.tf   # Lambda module outputs
+│   │   ├── lambda/          # Reusable Lambda module
+│   │   │   ├── main.tf      # Lambda module resources
+│   │   │   ├── variables.tf # Lambda module variables
+│   │   │   └── outputs.tf   # Lambda module outputs
+│   │   └── api-gateway/     # Reusable API Gateway module
+│   │       ├── main.tf      # API Gateway resources
+│   │       ├── variables.tf # API Gateway variables
+│   │       └── outputs.tf   # API Gateway outputs
 │   └── state-resources/      # Terraform state management resources
 │       └── main.tf          # S3 bucket and DynamoDB table for state
 ├── .github/
@@ -121,6 +125,73 @@ Before deploying the Lambda function, you need to set up the S3 bucket and Dynam
    ```bash
    terraform output > outputs.txt
    ```
+
+## 🌐 Optional API Gateway
+
+The project includes an optional API Gateway module that can expose your Lambda function as an HTTP API.
+
+### Enabling API Gateway
+
+1. In your `terraform.tfvars`, set:
+   ```hcl
+   create_api_gateway = true
+   ```
+
+2. Configure API Gateway settings:
+   ```hcl
+   # API Configuration
+   api_stage_name     = "prod"       # Deployment stage
+   api_endpoint_type  = "REGIONAL"   # EDGE, REGIONAL, or PRIVATE
+   api_require_key    = true          # Require API key
+   api_store_key_in_ssm = true        # Store key in SSM
+   
+   # Rate Limiting
+   api_rate_limit   = 100    # Requests per second
+   api_burst_limit  = 200    # Maximum burst
+   api_quota_limit  = 10000  # Total requests per period
+   api_quota_period = "DAY"  # DAY, WEEK, or MONTH
+   ```
+
+3. Apply Terraform:
+   ```bash
+   terraform apply
+   ```
+
+4. After deployment, you'll get:
+   - **API Endpoint URL**: The base URL for your API
+   - **API Key**: Required header value (if enabled)
+   - **SSM Parameter**: Location where API key is stored
+
+### Using the API
+
+With API key required:
+```bash
+curl -X POST https://your-api-id.execute-api.region.amazonaws.com/prod/your-path \
+  -H "x-api-key: YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"key": "value"}'
+```
+
+Without API key:
+```bash
+curl -X GET https://your-api-id.execute-api.region.amazonaws.com/prod/your-path
+```
+
+### Retrieving the API Key
+
+From Terraform output:
+```bash
+terraform output -raw api_gateway_api_key
+```
+
+From SSM Parameter Store:
+```bash
+aws ssm get-parameter \
+  --name "/prod/api-gateway/my-lambda-function-dev-api/api-key" \
+  --with-decryption \
+  --query 'Parameter.Value' \
+  --output text
+```
 
 ## 🔄 GitHub Actions Deployment
 
@@ -288,6 +359,254 @@ Monitor function performance in CloudWatch Metrics:
 - Errors
 - Throttles
 - Concurrent Executions
+
+## 🔐 Adding Custom IAM Permissions
+
+By default, the Lambda function only has basic execution permissions. To grant access to additional AWS services, you need to modify the IAM policy configuration.
+
+### Method 1: Using the Additional Policy (Recommended)
+
+1. **Edit `terraform/main.tf`** to customize the `lambda_additional_policy` data source:
+
+```hcl
+# Example: Adding permissions for SQS, DynamoDB, and S3
+data "aws_iam_policy_document" "lambda_additional_policy" {
+  count = var.create_additional_policy ? 1 : 0
+  
+  # SQS permissions
+  statement {
+    effect = "Allow"
+    actions = [
+      "sqs:SendMessage",
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:GetQueueAttributes"
+    ]
+    resources = [
+      "arn:aws:sqs:${var.aws_region}:*:my-queue-name",
+      "arn:aws:sqs:${var.aws_region}:*:another-queue-*"
+    ]
+  }
+  
+  # DynamoDB permissions
+  statement {
+    effect = "Allow"
+    actions = [
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+      "dynamodb:Query",
+      "dynamodb:Scan",
+      "dynamodb:UpdateItem",
+      "dynamodb:DeleteItem"
+    ]
+    resources = [
+      "arn:aws:dynamodb:${var.aws_region}:*:table/MyTable",
+      "arn:aws:dynamodb:${var.aws_region}:*:table/MyTable/index/*"
+    ]
+  }
+  
+  # S3 permissions
+  statement {
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:DeleteObject",
+      "s3:ListBucket"
+    ]
+    resources = [
+      "arn:aws:s3:::my-bucket-name/*",
+      "arn:aws:s3:::my-bucket-name"
+    ]
+  }
+  
+  # Secrets Manager permissions
+  statement {
+    effect = "Allow"
+    actions = [
+      "secretsmanager:GetSecretValue",
+      "secretsmanager:DescribeSecret"
+    ]
+    resources = [
+      "arn:aws:secretsmanager:${var.aws_region}:*:secret:my-secret-*"
+    ]
+  }
+  
+  # SNS permissions
+  statement {
+    effect = "Allow"
+    actions = [
+      "sns:Publish",
+      "sns:Subscribe"
+    ]
+    resources = [
+      "arn:aws:sns:${var.aws_region}:*:my-topic"
+    ]
+  }
+}
+```
+
+2. **Enable the additional policy** in your `terraform.tfvars`:
+```hcl
+create_additional_policy = true
+```
+
+3. **Apply the changes**:
+```bash
+terraform apply
+```
+
+### Method 2: Direct Module Modification
+
+For more complex permissions, you can pass a complete policy JSON directly to the Lambda module:
+
+1. **Create a separate policy file** `terraform/lambda_policy.tf`:
+
+```hcl
+data "aws_iam_policy_document" "custom_lambda_policy" {
+  # Add all your custom statements here
+  statement {
+    effect = "Allow"
+    actions = ["service:*"]
+    resources = ["arn:aws:service:region:account:resource"]
+  }
+}
+```
+
+2. **Update the Lambda module call** in `terraform/main.tf`:
+
+```hcl
+module "lambda" {
+  source = "./modules/lambda"
+  
+  # ... other configuration ...
+  
+  # Pass the custom policy JSON
+  additional_policy_json = data.aws_iam_policy_document.custom_lambda_policy.json
+}
+```
+
+### Common Service Permissions Examples
+
+#### SQS (Simple Queue Service)
+```hcl
+statement {
+  effect = "Allow"
+  actions = [
+    "sqs:SendMessage",
+    "sqs:ReceiveMessage",
+    "sqs:DeleteMessage",
+    "sqs:GetQueueAttributes",
+    "sqs:GetQueueUrl"
+  ]
+  resources = ["arn:aws:sqs:region:account-id:queue-name"]
+}
+```
+
+#### DynamoDB
+```hcl
+statement {
+  effect = "Allow"
+  actions = [
+    "dynamodb:BatchGetItem",
+    "dynamodb:GetItem",
+    "dynamodb:Query",
+    "dynamodb:Scan",
+    "dynamodb:BatchWriteItem",
+    "dynamodb:PutItem",
+    "dynamodb:UpdateItem",
+    "dynamodb:DeleteItem"
+  ]
+  resources = [
+    "arn:aws:dynamodb:region:account-id:table/table-name",
+    "arn:aws:dynamodb:region:account-id:table/table-name/index/*"
+  ]
+}
+```
+
+#### EventBridge
+```hcl
+statement {
+  effect = "Allow"
+  actions = [
+    "events:PutEvents"
+  ]
+  resources = ["arn:aws:events:region:account-id:event-bus/default"]
+}
+```
+
+#### Parameter Store (SSM)
+```hcl
+statement {
+  effect = "Allow"
+  actions = [
+    "ssm:GetParameter",
+    "ssm:GetParameters",
+    "ssm:GetParametersByPath"
+  ]
+  resources = ["arn:aws:ssm:region:account-id:parameter/path/*"]
+}
+
+# For encrypted parameters
+statement {
+  effect = "Allow"
+  actions = [
+    "kms:Decrypt"
+  ]
+  resources = ["arn:aws:kms:region:account-id:key/key-id"]
+}
+```
+
+#### RDS/Aurora
+```hcl
+statement {
+  effect = "Allow"
+  actions = [
+    "rds:DescribeDBInstances",
+    "rds:DescribeDBClusters",
+    "rds-data:ExecuteStatement",
+    "rds-data:BatchExecuteStatement"
+  ]
+  resources = ["*"]
+}
+```
+
+### Best Practices for IAM Permissions
+
+1. **Principle of Least Privilege**: Only grant the minimum permissions required
+2. **Use Specific Resources**: Avoid using `"*"` for resources when possible
+3. **Environment-Specific Permissions**: Use variables for different environments:
+   ```hcl
+   resources = [
+     "arn:aws:sqs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:${var.environment}-*"
+   ]
+   ```
+4. **Group Related Permissions**: Keep permissions for the same service in one statement
+5. **Document Permissions**: Add comments explaining why each permission is needed
+
+### Troubleshooting IAM Issues
+
+If your Lambda function is getting permission errors:
+
+1. **Check CloudWatch Logs**:
+   ```bash
+   aws logs tail /aws/lambda/my-lambda-function-dev --follow
+   ```
+
+2. **Use AWS IAM Policy Simulator** to test permissions
+
+3. **Enable AWS X-Ray** for detailed tracing:
+   ```hcl
+   # In Lambda module configuration
+   tracing_config {
+     mode = "Active"
+   }
+   ```
+
+4. **Review the effective policy**:
+   ```bash
+   aws iam get-role-policy --role-name my-lambda-function-dev-role --policy-name lambda-additional-policy
+   ```
 
 ## 🔧 Updating the Function
 

@@ -84,3 +84,64 @@ variable "tags" {
     ManagedBy   = "terraform"
   }
 }
+
+# API Gateway Variables
+variable "create_api_gateway" {
+  description = "Whether to create an API Gateway for the Lambda function"
+  type        = bool
+  default     = false
+}
+
+variable "api_stage_name" {
+  description = "API Gateway deployment stage name"
+  type        = string
+  default     = "prod"
+}
+
+variable "api_endpoint_type" {
+  description = "API Gateway endpoint type (EDGE, REGIONAL, or PRIVATE)"
+  type        = string
+  default     = "REGIONAL"
+}
+
+variable "api_require_key" {
+  description = "Whether to require an API key for API requests"
+  type        = bool
+  default     = true
+}
+
+variable "api_store_key_in_ssm" {
+  description = "Whether to store the API key in SSM Parameter Store"
+  type        = bool
+  default     = true
+}
+
+variable "api_key_ssm_parameter_name" {
+  description = "Custom SSM parameter name for API key (optional)"
+  type        = string
+  default     = ""
+}
+
+variable "api_rate_limit" {
+  description = "API Gateway rate limit (requests per second)"
+  type        = number
+  default     = 100
+}
+
+variable "api_burst_limit" {
+  description = "API Gateway burst limit"
+  type        = number
+  default     = 200
+}
+
+variable "api_quota_limit" {
+  description = "API Gateway quota limit (requests per period)"
+  type        = number
+  default     = 10000
+}
+
+variable "api_quota_period" {
+  description = "API Gateway quota period (DAY, WEEK, or MONTH)"
+  type        = string
+  default     = "DAY"
+}

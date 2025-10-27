@@ -3,9 +3,9 @@
 # 
 # terraform {
 #   backend "s3" {
-#     bucket         = "your-terraform-state-bucket-name"
+#     bucket         = "update-with-your-bucket-name"
 #     key            = "lambda-function/terraform.tfstate"
-#     region         = "us-east-1"
+#     region         = "us-west-2"
 #     encrypt        = true
 #     dynamodb_table = "terraform-state-lock"
 #   }

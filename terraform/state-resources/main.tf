@@ -8,7 +8,7 @@ provider "aws" {
 variable "aws_region" {
   description = "AWS region for state resources"
   type        = string
-  default     = "us-east-1"
+  default     = "us-west-2"
 }
 
 variable "state_bucket_name" {
@@ -27,13 +27,13 @@ resource "aws_s3_bucket" "terraform_state" {
   bucket = var.state_bucket_name
 
   lifecycle {
-    prevent_destroy = true
+    prevent_destroy = false
   }
 
   tags = {
-    Name        = "Terraform State Bucket"
-    Purpose     = "Terraform state storage"
-    ManagedBy   = "Terraform"
+    Name      = "Terraform State Bucket"
+    Purpose   = "Terraform state storage"
+    ManagedBy = "Terraform"
   }
 }
 
@@ -69,9 +69,9 @@ resource "aws_s3_bucket_public_access_block" "terraform_state" {
 
 # DynamoDB table for state locking
 resource "aws_dynamodb_table" "terraform_state_lock" {
-  name           = var.dynamodb_table_name
-  billing_mode   = "PAY_PER_REQUEST"
-  hash_key       = "LockID"
+  name         = var.dynamodb_table_name
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "LockID"
 
   attribute {
     name = "LockID"
@@ -79,9 +79,9 @@ resource "aws_dynamodb_table" "terraform_state_lock" {
   }
 
   tags = {
-    Name        = "Terraform State Lock Table"
-    Purpose     = "Terraform state locking"
-    ManagedBy   = "Terraform"
+    Name      = "Terraform State Lock Table"
+    Purpose   = "Terraform state locking"
+    ManagedBy = "Terraform"
   }
 }
 
