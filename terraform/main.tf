@@ -68,3 +68,34 @@ module "lambda" {
   
   tags = local.common_tags
 }
+
+# API Gateway Module (optional)
+module "api_gateway" {
+  count  = var.create_api_gateway ? 1 : 0
+  source = "./modules/api-gateway"
+
+  api_name             = "${local.function_name}-api"
+  api_description      = "API Gateway for ${local.function_name} Lambda function"
+  stage_name           = var.api_stage_name
+  endpoint_type        = var.api_endpoint_type
+  
+  # Lambda integration
+  lambda_function_name = module.lambda.function_name
+  lambda_invoke_arn    = module.lambda.invoke_arn
+  
+  # API Key settings
+  require_api_key      = var.api_require_key
+  store_api_key_in_ssm = var.api_store_key_in_ssm
+  api_key_ssm_parameter_name = var.api_key_ssm_parameter_name
+  
+  # Rate limiting
+  rate_limit           = var.api_rate_limit
+  burst_limit          = var.api_burst_limit
+  quota_limit          = var.api_quota_limit
+  quota_period         = var.api_quota_period
+  
+  # Logging
+  log_retention_days   = var.log_retention_days
+  
+  tags = local.common_tags
+}

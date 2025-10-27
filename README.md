@@ -9,17 +9,21 @@ This project provides a complete setup for deploying an AWS Lambda function usin
 ├── lambda/                     # Lambda function code
 │   └── index.py               # Main Lambda handler
 ├── terraform/                 # Terraform infrastructure code
-│   ├── main.tf               # Main Terraform configuration (uses Lambda module)
+│   ├── main.tf               # Main Terraform configuration (uses modules)
 │   ├── variables.tf          # Variable definitions
 │   ├── outputs.tf            # Output definitions
 │   ├── versions.tf           # Provider version constraints
 │   ├── backend.tf            # Backend configuration (for state management)
 │   ├── terraform.tfvars.example # Example variables file
 │   ├── modules/              # Terraform modules
-│   │   └── lambda/          # Reusable Lambda module
-│   │       ├── main.tf      # Lambda module resources
-│   │       ├── variables.tf # Lambda module variables
-│   │       └── outputs.tf   # Lambda module outputs
+│   │   ├── lambda/          # Reusable Lambda module
+│   │   │   ├── main.tf      # Lambda module resources
+│   │   │   ├── variables.tf # Lambda module variables
+│   │   │   └── outputs.tf   # Lambda module outputs
+│   │   └── api-gateway/     # Reusable API Gateway module
+│   │       ├── main.tf      # API Gateway resources
+│   │       ├── variables.tf # API Gateway variables
+│   │       └── outputs.tf   # API Gateway outputs
 │   └── state-resources/      # Terraform state management resources
 │       └── main.tf          # S3 bucket and DynamoDB table for state
 ├── .github/
@@ -121,6 +125,73 @@ Before deploying the Lambda function, you need to set up the S3 bucket and Dynam
    ```bash
    terraform output > outputs.txt
    ```
+
+## 🌐 Optional API Gateway
+
+The project includes an optional API Gateway module that can expose your Lambda function as an HTTP API.
+
+### Enabling API Gateway
+
+1. In your `terraform.tfvars`, set:
+   ```hcl
+   create_api_gateway = true
+   ```
+
+2. Configure API Gateway settings:
+   ```hcl
+   # API Configuration
+   api_stage_name     = "prod"       # Deployment stage
+   api_endpoint_type  = "REGIONAL"   # EDGE, REGIONAL, or PRIVATE
+   api_require_key    = true          # Require API key
+   api_store_key_in_ssm = true        # Store key in SSM
+   
+   # Rate Limiting
+   api_rate_limit   = 100    # Requests per second
+   api_burst_limit  = 200    # Maximum burst
+   api_quota_limit  = 10000  # Total requests per period
+   api_quota_period = "DAY"  # DAY, WEEK, or MONTH
+   ```
+
+3. Apply Terraform:
+   ```bash
+   terraform apply
+   ```
+
+4. After deployment, you'll get:
+   - **API Endpoint URL**: The base URL for your API
+   - **API Key**: Required header value (if enabled)
+   - **SSM Parameter**: Location where API key is stored
+
+### Using the API
+
+With API key required:
+```bash
+curl -X POST https://your-api-id.execute-api.region.amazonaws.com/prod/your-path \
+  -H "x-api-key: YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"key": "value"}'
+```
+
+Without API key:
+```bash
+curl -X GET https://your-api-id.execute-api.region.amazonaws.com/prod/your-path
+```
+
+### Retrieving the API Key
+
+From Terraform output:
+```bash
+terraform output -raw api_gateway_api_key
+```
+
+From SSM Parameter Store:
+```bash
+aws ssm get-parameter \
+  --name "/prod/api-gateway/my-lambda-function-dev-api/api-key" \
+  --with-decryption \
+  --query 'Parameter.Value' \
+  --output text
+```
 
 ## 🔄 GitHub Actions Deployment
 

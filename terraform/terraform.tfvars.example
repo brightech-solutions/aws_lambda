@@ -33,6 +33,25 @@ lambda_environment_variables = {
 create_additional_policy = false
 # s3_bucket_name = "my-lambda-bucket"  # Uncomment and set if create_additional_policy = true
 
+# Optional: API Gateway Configuration
+# Set to true to create an API Gateway endpoint for your Lambda
+create_api_gateway = false  # Set to true to enable API Gateway
+
+# API Gateway settings (only used if create_api_gateway = true)
+api_stage_name     = "prod"
+api_endpoint_type  = "REGIONAL"  # Options: EDGE, REGIONAL, PRIVATE
+api_require_key    = true         # Require API key for requests
+api_store_key_in_ssm = true       # Store API key in SSM Parameter Store
+
+# API Gateway rate limiting
+api_rate_limit   = 100    # Requests per second
+api_burst_limit  = 200    # Maximum burst
+api_quota_limit  = 10000  # Requests per day
+api_quota_period = "DAY"  # DAY, WEEK, or MONTH
+
+# Custom SSM parameter name for API key (optional)
+# api_key_ssm_parameter_name = "/custom/path/api-key"
+
 # Resource Tags
 tags = {
   Owner       = "DevOps Team"
