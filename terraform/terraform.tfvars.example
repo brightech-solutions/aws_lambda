@@ -1,0 +1,44 @@
+# Example Terraform Variables Configuration
+# Copy this file to terraform.tfvars and update with your actual values
+
+# Project Configuration
+project_name = "my-lambda-function"
+environment  = "dev"
+aws_region   = "us-east-1"
+
+# VPC Configuration (REQUIRED)
+# These must be existing resources in your AWS account
+vpc_id     = "vpc-0123456789abcdef0"  # Replace with your VPC ID
+subnet_ids = [                         # Replace with your subnet IDs
+  "subnet-0123456789abcdef0",
+  "subnet-0123456789abcdef1"
+]
+
+# Lambda Configuration
+lambda_runtime     = "python3.11"
+lambda_handler     = "index.lambda_handler"
+lambda_timeout     = 60
+lambda_memory_size = 256
+log_retention_days = 14
+
+# Lambda Environment Variables
+lambda_environment_variables = {
+  LOG_LEVEL   = "INFO"
+  API_TIMEOUT = "30"
+  # Add more environment variables as needed
+}
+
+# Optional: Additional IAM Policy Configuration
+# Set to true if your Lambda needs to access S3
+create_additional_policy = false
+# s3_bucket_name = "my-lambda-bucket"  # Uncomment and set if create_additional_policy = true
+
+# Resource Tags
+tags = {
+  Owner       = "DevOps Team"
+  Project     = "Lambda Demo"
+  Environment = "development"
+  CostCenter  = "Engineering"
+  Terraform   = "true"
+  ManagedBy   = "terraform"
+}

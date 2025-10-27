@@ -1,0 +1,9 @@
+# Terraform files
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+terraform.tfvars
+
+# Note: You may want to backup or store terraform.tfstate 
+# in a secure location since it's needed to manage these resources

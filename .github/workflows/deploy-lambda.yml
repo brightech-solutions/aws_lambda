@@ -1,0 +1,173 @@
+name: Deploy Lambda Function
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:  # Allow manual trigger
+
+env:
+  AWS_REGION: us-east-1  # Update this to match your region
+  LAMBDA_FUNCTION_NAME: my-lambda-function-dev  # Update this to match your function name
+
+jobs:
+  deploy:
+    name: Deploy Lambda Function
+    runs-on: ubuntu-latest
+    
+    permissions:
+      id-token: write  # Required for OIDC authentication
+      contents: read   # Required to checkout code
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+          # Alternative: Use OIDC for authentication (recommended)
+          # role-to-assume: arn:aws:iam::ACCOUNT_ID:role/github-actions-role
+          # role-session-name: GitHubActions-${{ github.run_id }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Create deployment package
+        run: |
+          cd lambda
+          # Install any dependencies if requirements.txt exists
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt -t .
+          fi
+          # Create zip file with Lambda code
+          zip -r ../lambda_function.zip .
+          cd ..
+          echo "Lambda function packaged successfully"
+
+      - name: Get current function configuration
+        id: get-function
+        run: |
+          # Get the current function configuration
+          aws lambda get-function-configuration \
+            --function-name ${{ env.LAMBDA_FUNCTION_NAME }} \
+            --region ${{ env.AWS_REGION }} \
+            --output json > function-config.json || echo "{}" > function-config.json
+          
+          # Extract the current code SHA
+          CURRENT_SHA=$(cat function-config.json | jq -r '.CodeSha256 // "none"')
+          echo "current_sha=${CURRENT_SHA}" >> $GITHUB_OUTPUT
+
+      - name: Update Lambda function code
+        id: update-function
+        run: |
+          # Update the function code
+          aws lambda update-function-code \
+            --function-name ${{ env.LAMBDA_FUNCTION_NAME }} \
+            --zip-file fileb://lambda_function.zip \
+            --region ${{ env.AWS_REGION }} \
+            --output json > update-result.json
+          
+          # Extract the new code SHA
+          NEW_SHA=$(cat update-result.json | jq -r '.CodeSha256')
+          echo "new_sha=${NEW_SHA}" >> $GITHUB_OUTPUT
+          
+          # Extract other useful information
+          LAST_MODIFIED=$(cat update-result.json | jq -r '.LastModified')
+          FUNCTION_ARN=$(cat update-result.json | jq -r '.FunctionArn')
+          
+          echo "Function updated successfully!"
+          echo "Function ARN: ${FUNCTION_ARN}"
+          echo "Last Modified: ${LAST_MODIFIED}"
+          echo "New Code SHA: ${NEW_SHA}"
+
+      - name: Wait for function update to complete
+        run: |
+          echo "Waiting for Lambda function to be active..."
+          aws lambda wait function-updated \
+            --function-name ${{ env.LAMBDA_FUNCTION_NAME }} \
+            --region ${{ env.AWS_REGION }}
+          echo "Lambda function is now active!"
+
+      - name: Publish new version (optional)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: publish-version
+        run: |
+          # Publish a new version of the function
+          VERSION_OUTPUT=$(aws lambda publish-version \
+            --function-name ${{ env.LAMBDA_FUNCTION_NAME }} \
+            --description "Deployment from GitHub Actions - Commit: ${{ github.sha }}" \
+            --region ${{ env.AWS_REGION }} \
+            --output json)
+          
+          VERSION=$(echo $VERSION_OUTPUT | jq -r '.Version')
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "Published version: ${VERSION}"
+
+      - name: Update alias to point to new version (optional)
+        if: steps.publish-version.outputs.version != ''
+        run: |
+          # Update the 'live' alias to point to the new version
+          aws lambda update-alias \
+            --function-name ${{ env.LAMBDA_FUNCTION_NAME }} \
+            --name live \
+            --function-version ${{ steps.publish-version.outputs.version }} \
+            --description "Updated by GitHub Actions - Commit: ${{ github.sha }}" \
+            --region ${{ env.AWS_REGION }} || \
+          aws lambda create-alias \
+            --function-name ${{ env.LAMBDA_FUNCTION_NAME }} \
+            --name live \
+            --function-version ${{ steps.publish-version.outputs.version }} \
+            --description "Created by GitHub Actions - Commit: ${{ github.sha }}" \
+            --region ${{ env.AWS_REGION }}
+          
+          echo "Alias 'live' updated to version ${{ steps.publish-version.outputs.version }}"
+
+      - name: Test Lambda function
+        if: success()
+        run: |
+          echo "Testing Lambda function..."
+          # Invoke the function with a test payload
+          aws lambda invoke \
+            --function-name ${{ env.LAMBDA_FUNCTION_NAME }}:live \
+            --payload '{"test": true, "source": "github-actions"}' \
+            --cli-binary-format raw-in-base64-out \
+            --region ${{ env.AWS_REGION }} \
+            response.json
+          
+          # Display the response
+          echo "Lambda response:"
+          cat response.json | jq .
+          
+          # Check if the function executed successfully
+          if grep -q '"statusCode": 200' response.json; then
+            echo "✅ Lambda function test passed!"
+          else
+            echo "❌ Lambda function test failed!"
+            exit 1
+          fi
+
+      - name: Create deployment summary
+        if: always()
+        run: |
+          echo "## 🚀 Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **Function Name:** ${{ env.LAMBDA_FUNCTION_NAME }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Region:** ${{ env.AWS_REGION }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ steps.publish-version.outputs.version }}" != "" ]; then
+            echo "- **Published Version:** ${{ steps.publish-version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "- **Previous Code SHA:** ${{ steps.get-function.outputs.current_sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **New Code SHA:** ${{ steps.update-function.outputs.new_sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ job.status }}" == "success" ]; then
+            echo "✅ **Deployment Status:** Success" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ **Deployment Status:** Failed" >> $GITHUB_STEP_SUMMARY
+          fi
